@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readdirSync,readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import path from 'node:path';
+import os from 'node:os';
+import {moovEnd} from '../fmp4.ts';
+const run=(p,...args)=>spawnSync(p,args,{encoding:'utf8',timeout:15000});
+test('MPEG-TS media sample remux creates valid fast-start MP4 with expected duration', t=>{
+  assert.equal(run('ffmpeg','-version').status,0,'ffmpeg must be installed');
+  const d=mkdtempSync(path.join(os.tmpdir(),'rojgar-media-'));
+  t.after(()=>rmSync(d,{recursive:true,force:true}));
+  const ts=path.join(d,'sample.ts'), mp4=path.join(d,'sample.mp4');
+  const generate=run('ffmpeg','-nostdin','-v','error','-f','lavfi','-i','color=c=teal:size=128x72:rate=12','-f','lavfi','-i','sine=frequency=480:sample_rate=44100','-t','1.2','-c:v','libx264','-pix_fmt','yuv420p','-threads','1','-c:a','aac','-f','mpegts',ts);
+  assert.equal(generate.status,0,generate.stderr);
+  const remux=run('ffmpeg','-nostdin','-v','error','-i',ts,'-c','copy','-movflags','+faststart',mp4);
+  assert.equal(remux.status,0,remux.stderr);
+  const b=readFileSync(mp4);
+  assert.equal(b.toString('ascii',4,8),'ftyp');
+  const moov=moovEnd(b);
+  assert.ok(moov && moov < b.length);
+  const scan=run('ffprobe','-v','error','-show_entries','format=duration','-of','csv=p=0',mp4);
+  assert.equal(scan.status,0,scan.stderr); assert.ok(Number.parseFloat(scan.stdout)>1);
+});
